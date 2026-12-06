@@ -67,4 +67,6 @@ The companion talks to **your OpenTodo server** over HTTPS, using your token. Th
 
 While the [calendar](planner.md#calendar) is open, Buddy reads from your server the tasks, the events of your other calendars, and the coming dates of repeating tasks for the days on screen.
 
+On Windows, Buddy validates HTTPS using the trusted certificate roots available from the operating system. A privately issued server certificate must chain to a trusted root and match the configured server name or IP address. Do not disable certificate or hostname verification. On macOS and Linux, the bundled public certificate roots remain in use.
+
 The token is read only by the native part of the app. It is never given back to the window you type in, written to a settings file, put in a URL, or logged. Requests that carry it do not follow redirects.
