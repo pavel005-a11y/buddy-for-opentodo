@@ -1,0 +1,70 @@
+name: Windows TLS lab build
+on:
+  push:
+    branches: [fix/windows-native-tls]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.94.0
+          components: rustfmt, clippy
+      - run: npm ci
+      - name: Resolve lockfile for the new TLS feature
+        shell: pwsh
+        run: |
+          cargo update --workspace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff -- Cargo.lock
+          cargo tree --locked -p buddy-for-opentodo -e features -i 'reqwest@0.12.28'
+      - name: Save resolved lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolved-cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Configure numeric MSI version
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)-alpha\.(\d+)$') { throw 'Unexpected lab version' }
+          $msiVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).$($Matches[4])"
+          @{ bundle = @{ windows = @{ wix = @{ version = $msiVersion } } } } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 src-tauri/tauri.windows.lab.conf.json
+      - name: Build unsigned Windows installers
+        run: npm run tauri build -- --config src-tauri/tauri.windows.lab.conf.json --bundles nsis,msi
+      - name: Stage installers and checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force lab-artifacts | Out-Null
+          $files = @(Get-ChildItem target/release/bundle -Recurse -File | Where-Object { $_.Extension -in '.exe','.msi' })
+          if (-not ($files | Where-Object Extension -eq '.exe') -or -not ($files | Where-Object Extension -eq '.msi')) { throw 'Expected both EXE and MSI installers' }
+          $files | Copy-Item -Destination lab-artifacts
+          Copy-Item Cargo.lock lab-artifacts
+          git rev-parse HEAD | Set-Content -Encoding ascii lab-artifacts/COMMIT.txt
+          Get-ChildItem lab-artifacts -File | Sort-Object Name | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } | Set-Content -Encoding ascii lab-artifacts/SHA256SUMS.txt
+      - name: Upload lab installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: buddy-windows-x64-tls-lab
+          path: lab-artifacts/
+          if-no-files-found: error
+          retention-days: 7
