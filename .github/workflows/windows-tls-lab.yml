@@ -40,6 +40,22 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: cargo fmt --all -- --check
+      - name: Build standalone TLS probe
+        run: cargo build --release --locked -p buddy-for-opentodo --example tls_probe
+      - name: Stage TLS probe and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tls-probe-artifacts | Out-Null
+          Copy-Item target/release/examples/tls_probe.exe tls-probe-artifacts/
+          git rev-parse HEAD | Set-Content -Encoding ascii tls-probe-artifacts/COMMIT.txt
+          Get-ChildItem tls-probe-artifacts -File | Sort-Object Name | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } | Set-Content -Encoding ascii tls-probe-artifacts/SHA256SUMS.txt
+      - name: Upload TLS probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: buddy-windows-tls-probe-r2
+          path: tls-probe-artifacts/
+          if-no-files-found: error
+          retention-days: 14
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Configure numeric MSI version
